@@ -1,14 +1,11 @@
 import { BotService } from './bot.service';
 import { ContentService } from '../content/content.service';
 import { MenuService } from './menu.service';
-import { StatsService } from '../stats/stats.service';
 
 describe('BotService', () => {
   let service: BotService;
   let menuService: jest.Mocked<Pick<MenuService, 'getMenu' | 'findParentMenuId'>>;
   let contentService: jest.Mocked<Pick<ContentService, 'get'>>;
-  const redis = { setex: jest.fn(), keys: jest.fn() };
-  const statsService = { getActiveUsersCount: jest.fn() };
 
   beforeEach(() => {
     menuService = {
@@ -19,10 +16,8 @@ describe('BotService', () => {
       get: jest.fn(),
     };
     service = new BotService(
-      redis as never,
       contentService as unknown as ContentService,
       menuService as unknown as MenuService,
-      statsService as unknown as StatsService,
     );
   });
 

@@ -12,3 +12,13 @@ export interface MenuItem {
 }
 
 export type MenuMap = Record<string, MenuItem>;
+
+/** Запись журнала изменений меню. */
+export interface MenuAuditEntry {
+  id: string;
+  menuId: string;
+  adminName: string;
+  action: string;
+  details: string;
+  createdAt: string;
+}

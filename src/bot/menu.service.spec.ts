@@ -13,6 +13,7 @@ describe('MenuService', () => {
       | 'updateText'
       | 'deletePage'
       | 'createButton'
+      | 'logAudit'
     >
   >;
 
@@ -25,6 +26,7 @@ describe('MenuService', () => {
       updateText: jest.fn(),
       deletePage: jest.fn(),
       createButton: jest.fn(),
+      logAudit: jest.fn(),
     };
     service = new MenuService(repository as unknown as MenuRepository);
   });

@@ -1,7 +1,10 @@
 # compiled output
 /dist
+/admin-ui/dist
 /node_modules
+node_modules/
 /build
+/admin-ui/tsconfig.tsbuildinfo
 # Logs
 logs
 *.log
@@ -50,6 +53,19 @@ pids
 *.pid
 *.seed
 *.pid.lock
+
+# TLS сертификаты и ACME-челленджи (приватные ключи не коммитим)
+deploy/certs/*.pem
+deploy/certs/*.key
+deploy/certs/*.crt
+deploy/certbot-www/*
+!deploy/certbot-www/.gitkeep
+
+# Local databases (SQLite)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json

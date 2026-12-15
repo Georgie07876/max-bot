@@ -80,20 +80,31 @@ async function seedAdmins(
   }
 
   const admins = JSON.parse(fs.readFileSync(adminsPath, 'utf-8')) as AdminJson[];
+  let imported = 0;
   for (const admin of admins) {
+    const passwordHash = admin.passwordHash || admin.password || '';
+    // Админка проверяет пароль через bcrypt — хэши другого формата
+    // (например, SHA-256) не подходят, такую запись пропускаем.
+    if (!/^\$2[aby]\$/.test(passwordHash)) {
+      console.warn(
+        `⚠️  Администратор "${admin.username}" пропущен: пароль не в формате bcrypt. Создайте его через панель.`,
+      );
+      continue;
+    }
     await prisma.admin.upsert({
       where: { username: admin.username },
       update: {},
       create: {
         id: admin.id,
         username: admin.username,
-        password: admin.passwordHash || admin.password || '',
+        password: passwordHash,
         role: admin.role,
         createdAt: admin.createdAt ? new Date(admin.createdAt) : new Date(),
       },
     });
+    imported++;
   }
-  console.log(`✅ Администраторы: ${admins.length} шт.`);
+  console.log(`✅ Администраторы: ${imported} шт.`);
 }
 
 async function seedContent(

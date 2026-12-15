@@ -13,17 +13,19 @@
 - **Единый источник правды:** SQLite + Prisma; JSON только при `db:seed`.
 - **Безопасность админки:** bcrypt для паролей, `timingSafeEqual` для суперадмина из `.env`, rate limit на `/admin/login`, helmet, httpOnly-сессии.
 - **Аудит контента:** таблица `ContentAuditLog` вместо файла `changes.log`.
+- **Аудит меню:** `MenuAuditLog` фиксирует создание/правку/удаление меню и кнопок с автором и деталями.
+- **Сессии в SQLite:** `sessions.db` — вход в админку сохраняется после рестарта, Redis не нужен.
+- **Бэкапы:** WAL-safe online backup (`npm run db:backup`) с retention по `BACKUP_KEEP_DAYS`.
+- **HTTPS:** nginx-профиль compose (`--profile tls`) с редиректом 80→443 и `X-Forwarded-Proto`.
 - **Модульность NestJS:** Bot, Admin, Content изолированы; `SharedModule` устраняет дубли `MenuService`.
 - **Тесты:** unit-тесты для сервисов, репозиториев, seed.
-- **Docker:** compose с Redis, миграции и seed при старте.
+- **Docker:** compose (app + SQLite-volume), миграции и seed при старте, healthcheck.
 
 ### Слабые стороны и риски
 
 - **SQLite** — одна запись в файл; при высокой параллельной записи возможны блокировки.
 - **Нет очередей** — тяжёлая работа в том же процессе, что и HTTP и бот.
-- **Сессии в памяти** (дефолт `express-session`) — при нескольких инстансах нужен Redis store.
-- **Статистика Redis:** `SCAN` по ключам `user:*:status` — при десятках тысяч ключей станет медленнее.
-- **Legacy:** `src/admin/admin.html` и копирование в Dockerfile — можно удалить после полного перехода на Vue.
+- **Сессии в SQLite-файле** — переживают рестарт, но при нескольких репликах нужен общий store (PostgreSQL/Redis).
 - **Нагрузочные тесты** в репозитории не зафиксированы — оценки ниже теоретические.
 
 ### Архитектура и SOLID
@@ -40,10 +42,10 @@
 
 ### Рекомендации
 
-1. Подключить `connect-redis` для сессий при горизонтальном масштабировании.
-2. Заменить `SCAN` на Redis `HLL` / счётчик с TTL для активных пользователей.
-3. Добавить health-check (`/health`) для Docker/K8s.
-4. Провести k6/Artillery на 500–1000 виртуальных пользователей и зафиксировать цифры.
+1. При горизонтальном масштабировании вынести БД и сессии в общее хранилище (PostgreSQL).
+2. Провести k6/Artillery на 500–1000 виртуальных пользователей и зафиксировать цифры.
+3. Настроить мониторинг `/health` и алерты по логам/состоянию контейнера.
+4. Добавить выгрузку бэкапов за пределы сервера (retention уже настроен).
 
 ---
 
@@ -56,13 +58,12 @@
 | **@maxhub/max-bot-api** | Клиент MAX | Официальный SDK мессенджера |
 | **Prisma 7** | ORM | Миграции, типобезопасные запросы |
 | **SQLite** (+ better-sqlite3) | Основная БД | Нулевая настройка, файл `dev.db`, достаточно для read-heavy бота |
-| **Redis** (ioredis) | Кэш активности | TTL-ключи «кто онлайн», быстрый доступ |
-| **express-session** | Сессии админки | Простая cookie-авторизация без JWT |
+| **express-session** | Сессии админки | cookie-авторизация без JWT; хранение в SQLite (`sessions.db`) |
 | **bcryptjs** | Хэши паролей | Стандарт для хранения паролей |
 | **Vue 3 + Vite** | Админ SPA | Реактивный UI, отдельная сборка |
 | **Helmet, express-rate-limit** | Безопасность HTTP | Заголовки и защита от брутфорса |
 | **Jest** | Тесты | Принят в Nest-проектах |
-| **Docker Compose** | Деплой | App + Redis одной командой |
+| **Docker Compose** | Деплой | App + SQLite-volume одной командой |
 
 **Не используются:** GraphQL, WebSocket для админки, Kafka/RabbitMQ, PostgreSQL (но Prisma позволяет сменить `provider`).
 
@@ -81,8 +82,7 @@
 1. **Мессенджер MAX** — студенты общаются с ботом.
 2. **Backend (NestJS)** — один процесс Node.js на порту `PORT`.
 3. **SQLite** — меню, тексты, администраторы.
-4. **Redis** — «кто был активен в последние 2 минуты».
-5. **Админ-панель (Vue)** — статика с `/admin`, API — JSON по REST.
+4. **Админ-панель (Vue)** — статика с `/admin`, API — JSON по REST.
 
 ### Где что запускается
 
@@ -104,12 +104,9 @@ sequenceDiagram
   participant MS as MenuService
   participant CS as ContentService
   participant DB as SQLite
-  participant R as Redis
 
   U->>M: Нажатие inline-кнопки
   M->>L: Событие action
-  L->>B: updateUserActivity(userId)
-  B->>R: SET user:{id}:status TTL 120s
   L->>B: handleCallback(callback_data)
   alt Это меню
     B->>MS: getMenu(id)
@@ -133,13 +130,13 @@ sequenceDiagram
 
 ### Модули backend
 
-- **bot** — диалог, клавиатуры, активность в Redis.
+- **bot** — диалог, клавиатуры.
 - **admin** — авторизация, CRUD API, отдача SPA.
 - **content** — ключ–значение текстов.
-- **stats** — подсчёт активных по Redis.
 - **prisma** — подключение к БД, seed.
+- **app** — корневой контроллер с `/health`.
 
-**Связи:** прямые вызовы через DI (не event bus). `AdminModule` импортирует `BotModule` для `StatsService`. `BotModule` → `ContentModule`, `MenuService` из `SharedModule`.
+**Связи:** прямые вызовы через DI (не event bus). `AdminModule` → `ContentModule`, `BotModule` → `ContentModule`, `MenuService` — из `SharedModule`.
 
 ---
 
@@ -176,8 +173,7 @@ sequenceDiagram
 
 | Хранилище | Что | Зачем |
 |-----------|-----|--------|
-| **Redis** `user:{id}:status` | TTL 120 с | Счётчик «активных» в админке |
-| **express-session** | `role`, `username` | Авторизация без повторного логина |
+| **express-session** | `role`, `username` | Авторизация без повторного логина; SQLite `sessions.db` |
 | **Память процесса** | Состояние бота MAX SDK | Текущее подключение к API |
 
 Очередей и временных таблиц нет.
@@ -209,6 +205,14 @@ erDiagram
     string newText
     datetime createdAt
   }
+  MenuAuditLog {
+    string id PK
+    string menuId
+    string adminName
+    string action
+    string details
+    datetime createdAt
+  }
   MenuPage {
     string id PK
     string text
@@ -228,6 +232,7 @@ erDiagram
 ```
 
 **Связи:** `MenuButton.menuId` → `MenuPage.id` (CASCADE при удалении страницы). Остальные сущности независимы.
+`MenuAuditLog.menuId` — без FK, чтобы журнал сохранялся после удаления меню.
 
 **Индексы:** `ContentAuditLog(blockId)`, `ContentAuditLog(createdAt)` — выборка истории по блоку и по времени.
 
@@ -243,16 +248,19 @@ erDiagram
 - **ContentBlock по ключу** — совпадает с бывшим `content.json`, простой lookup для бота.
 - **Audit log отдельно** — история не раздувает основную таблицу.
 
-### Redis vs сессии в БД
+### Хранилище и сессии
 
-- Активность пользователей **эфемерна** (2 минуты) — Redis с TTL идеален.
-- Сессии админов **редки и малы** — cookie-session достаточно; при масштабировании — Redis store.
+- Долговременное хранилище — SQLite через Prisma (меню, контент, админы, аудит контента и меню).
+- Сессии админов **редки и малы** — хранятся в `sessions.db` (SQLite) и переживают рестарт; при масштабировании — общий store.
+- Отдельный кэш Redis не используется: бот читает меню и тексты напрямую из БД (простые SELECT по PK).
+- Бэкап — online backup API better-sqlite3 (корректно при WAL), retention по `BACKUP_KEEP_DAYS`.
 
 ### Целостность
 
 - Prisma транзакции в `upsertWithAudit`.
 - FK `MenuButton` → `MenuPage` с `onDelete: Cascade`.
 - Уникальный `Admin.username`.
+- `MenuAuditLog` не связан FK с `MenuPage` — история сохраняется после удаления меню.
 
 ---
 
@@ -265,7 +273,6 @@ erDiagram
 **Скорее да**, если это 500 пользователей, периодически нажимающих кнопки (не 500 RPS на запись).
 
 - Чтение меню/контента: простые SELECT, миллисекунды на SQLite при индексе по PK.
-- Запись Redis: O(1) на пользователя.
 - Узкое место: **один поток записи SQLite** при массовых одновременных UPDATE из админки (редко).
 
 ### До 1000
@@ -273,7 +280,6 @@ erDiagram
 **Возможно** при преимущественно чтении и одном инстансе. Риски:
 
 - Блокировки SQLite при конкурентной записи.
-- `SCAN` Redis при очень большом числе ключей.
 - CPU на формирование клавиатур (лёгкая логика).
 
 ### Типовое время отклика (ожидание)
@@ -289,7 +295,7 @@ erDiagram
 
 - Таймауты клиента MAX / HTTP 503 если процесс забит.
 - Rate limit на login: 20 попыток / 15 мин.
-- Redis недоступен → ошибки `updateUserActivity` / stats (нужен graceful degrade).
+- SQLite в режиме WAL + `busy_timeout=5000` — чтения бота не блокируются записью из админки.
 
 ### Масштабирование
 
@@ -307,8 +313,8 @@ erDiagram
 
 ## 9. Итоговое резюме
 
-**Хорошо:** модульная архитектура, миграция с JSON на БД, аудит, безопасность входа в админку, Vue-панель, Docker, тесты.
+**Хорошо:** модульная архитектура, миграция с JSON на БД, аудит контента и меню, безопасность входа в админку, Vue-панель, Docker + HTTPS-профиль, health-check, WAL-safe бэкапы, тесты.
 
-**Доработать:** нагрузочные тесты, Redis для сессий при scale-out, оптимизация stats, удаление legacy HTML, при росте — PostgreSQL.
+**Доработать:** нагрузочные тесты, общий session store и PostgreSQL при scale-out, выгрузка бэкапов за пределы сервера.
 
 **Для защиты диплома:** акцент на разделение ответственности, сценарии данных (раздел 4–5), обоснование SQLite для текущей нагрузки и план перехода на PostgreSQL при росте.

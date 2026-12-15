@@ -87,18 +87,6 @@ body {
   text-overflow: ellipsis;
 }
 
-.active-users {
-  font-size: 12px;
-  color: #666;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.active-users strong {
-  color: #0f6e56;
-  font-weight: 600;
-}
-
 .role-badge {
   font-size: 11px;
   padding: 3px 8px;

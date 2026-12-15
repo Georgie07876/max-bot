@@ -1,0 +1,32 @@
+# Git / IDE
+.git
+.gitignore
+.vscode
+.idea
+
+# Зависимости и артефакты сборки
+node_modules
+**/node_modules
+dist
+admin-ui/dist
+coverage
+*.tsbuildinfo
+**/*.tsbuildinfo
+
+# Локальные базы и логи
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.log
+
+# Секреты и локальные env-файлы
+.env
+.env.local
+.env.*.local
+
+# Документация и бэкапы
+docs
+README.md
+README.txt
+data/backups

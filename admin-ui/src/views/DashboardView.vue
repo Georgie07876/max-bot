@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, provide, ref } from 'vue';
-import { getActiveUsers, logout, type Session } from '../api/client';
+import { computed, onUnmounted, provide, ref } from 'vue';
+import { logout, type Session } from '../api/client';
 import ContentTab from '../components/tabs/ContentTab.vue';
 import MenusTab from '../components/tabs/MenusTab.vue';
 import AdminsTab from '../components/tabs/AdminsTab.vue';
@@ -16,11 +16,9 @@ const emit = defineEmits<{
 type TabId = 'content' | 'menus' | 'admins';
 
 const activeTab = ref<TabId>('content');
-const activeUsers = ref<number | null>(null);
 const toastMsg = ref('');
 const toastVisible = ref(false);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-let pollTimer: ReturnType<typeof setInterval> | undefined;
 
 const isSuperAdmin = computed(() => props.session.role === 'superAdmin');
 
@@ -39,15 +37,6 @@ function showToast(msg: string) {
   }, 2500);
 }
 
-async function fetchActiveUsers() {
-  try {
-    const data = await getActiveUsers();
-    activeUsers.value = data.count;
-  } catch {
-    activeUsers.value = null;
-  }
-}
-
 async function onLogout() {
   try {
     await logout();
@@ -57,13 +46,7 @@ async function onLogout() {
   emit('logout');
 }
 
-onMounted(() => {
-  void fetchActiveUsers();
-  pollTimer = setInterval(() => void fetchActiveUsers(), 30_000);
-});
-
 onUnmounted(() => {
-  clearInterval(pollTimer);
   clearTimeout(toastTimer);
 });
 </script>
@@ -72,9 +55,6 @@ onUnmounted(() => {
   <div class="dashboard-body">
     <header class="topbar">
       <div class="topbar-title">Панель управления РГЭУ</div>
-      <span v-if="activeUsers !== null" class="active-users">
-        Онлайн: <strong>{{ activeUsers }}</strong>
-      </span>
       <span class="role-badge" :class="session.role">{{ roleLabel }}</span>
       <button type="button" class="logout-btn" @click="onLogout">Выйти</button>
     </header>

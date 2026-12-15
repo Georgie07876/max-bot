@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRedis } from '@nestjs-modules/ioredis';
-import { Redis } from 'ioredis';
 import { Keyboard } from '@maxhub/max-bot-api';
 import { ContentService } from '../content/content.service';
 import { MenuService } from './menu.service';
-import { StatsService } from '../stats/stats.service';
 
 // KeyboardButtons не экспортируется из bot.buttons.ts (там только данные).
 // Определяем тип здесь. any[][]
@@ -19,19 +16,9 @@ interface BotResponse {
 @Injectable()
 export class BotService {
   constructor(
-    @InjectRedis() private readonly redis: Redis,
     private readonly contentService: ContentService,
     private readonly menuService: MenuService,
-    private readonly statsService: StatsService,
   ) {}
-
-  async updateUserActivity(userId: string): Promise<void> {
-    await this.redis.setex(`user:${userId}:status`, 120, 'active');
-  }
-
-  getActiveUsersCount(): Promise<number> {
-    return this.statsService.getActiveUsersCount();
-  }
 
   async handleCallback(
     data: string,

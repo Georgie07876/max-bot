@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { MenuRepository } from './menu.repository';
-import type { MenuButton, MenuItem, MenuMap } from './menu.types';
+import type { MenuAuditEntry, MenuButton, MenuItem, MenuMap } from './menu.types';
 
 export type { MenuButton, MenuItem, MenuMap } from './menu.types';
 
@@ -32,22 +32,42 @@ export class MenuService implements OnModuleInit {
     return this.menuRepository.findParentMenuId(callbackValue);
   }
 
-  async updateMenuText(menuId: string, text: string): Promise<void> {
+  async updateMenuText(
+    menuId: string,
+    text: string,
+    adminName = 'admin',
+  ): Promise<void> {
     const menu = await this.menuRepository.findById(menuId);
     if (!menu) throw new Error(`Меню "${menuId}" не найдено`);
+    if (menu.text === text) return;
     await this.menuRepository.updateText(menuId, text);
+    await this.audit(menuId, adminName, 'update_menu_text', {
+      oldText: menu.text,
+      newText: text,
+    });
   }
 
-  async addMenu(id: string, text: string, parent: string | null): Promise<void> {
+  async addMenu(
+    id: string,
+    text: string,
+    parent: string | null,
+    adminName = 'admin',
+  ): Promise<void> {
     const existing = await this.menuRepository.findById(id);
     if (existing) throw new Error(`Меню "${id}" уже существует`);
     await this.menuRepository.createPage(id, text, parent);
+    await this.audit(id, adminName, 'create_menu', { text, parent });
   }
 
-  async deleteMenu(id: string): Promise<void> {
+  async deleteMenu(id: string, adminName = 'admin'): Promise<void> {
     const menu = await this.menuRepository.findById(id);
     if (!menu) throw new Error(`Меню "${id}" не найдено`);
     await this.menuRepository.deletePage(id);
+    await this.audit(id, adminName, 'delete_menu', {
+      text: menu.text,
+      parent: menu.parent,
+      buttons: menu.buttons.map((b) => b.label),
+    });
   }
 
   async addButton(
@@ -55,10 +75,18 @@ export class MenuService implements OnModuleInit {
     label: string,
     type: 'callback' | 'url',
     value: string,
+    adminName = 'admin',
   ): Promise<MenuButton> {
     const menu = await this.menuRepository.findById(menuId);
     if (!menu) throw new Error(`Меню "${menuId}" не найдено`);
-    return this.menuRepository.createButton(menuId, label, type, value);
+    const btn = await this.menuRepository.createButton(
+      menuId,
+      label,
+      type,
+      value,
+    );
+    await this.audit(menuId, adminName, 'add_button', { button: btn });
+    return btn;
   }
 
   async updateButton(
@@ -67,23 +95,66 @@ export class MenuService implements OnModuleInit {
     label: string,
     type: 'callback' | 'url',
     value: string,
+    adminName = 'admin',
   ): Promise<void> {
     const menu = await this.menuRepository.findById(menuId);
     if (!menu) throw new Error(`Меню "${menuId}" не найдено`);
+    const before = await this.menuRepository.findButton(menuId, btnId);
     await this.menuRepository.updateButton(menuId, btnId, label, type, value);
+    await this.audit(menuId, adminName, 'update_button', {
+      buttonId: btnId,
+      before,
+      after: { label, type, value },
+    });
   }
 
-  async deleteButton(menuId: string, btnId: string): Promise<void> {
+  async deleteButton(
+    menuId: string,
+    btnId: string,
+    adminName = 'admin',
+  ): Promise<void> {
     const menu = await this.menuRepository.findById(menuId);
     if (!menu) throw new Error(`Меню "${menuId}" не найдено`);
+    const before = await this.menuRepository.findButton(menuId, btnId);
     await this.menuRepository.deleteButton(menuId, btnId);
+    await this.audit(menuId, adminName, 'delete_button', { button: before });
   }
 
   async moveButton(
     menuId: string,
     btnId: string,
     direction: 'up' | 'down',
+    adminName = 'admin',
   ): Promise<void> {
     await this.menuRepository.moveButton(menuId, btnId, direction);
+    await this.audit(menuId, adminName, 'move_button', {
+      buttonId: btnId,
+      direction,
+    });
+  }
+
+  async getAuditLog(limit = 100): Promise<MenuAuditEntry[]> {
+    return this.menuRepository.findAudit(limit);
+  }
+
+  /** Аудит не должен ломать основную операцию. */
+  private async audit(
+    menuId: string,
+    adminName: string,
+    action: string,
+    details: unknown,
+  ): Promise<void> {
+    try {
+      await this.menuRepository.logAudit(
+        menuId,
+        adminName,
+        action,
+        JSON.stringify(details),
+      );
+    } catch (e: unknown) {
+      this.logger.warn(
+        `Не удалось записать аудит меню "${menuId}": ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }
 }

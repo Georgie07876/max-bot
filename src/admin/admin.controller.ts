@@ -6,6 +6,7 @@ import {
   Delete,
   Body,
   Param,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -20,7 +21,7 @@ import { resolveAdminUiDir } from './admin-ui.paths';
 import { AdminService } from './admin.service';
 import { ContentService } from '../content/content.service';
 import { MenuService } from '../bot/menu.service';
-import { StatsService } from '../stats/stats.service';
+import type { MenuAuditEntry } from '../bot/menu.types';
 
 @Controller('admin')
 export class AdminController {
@@ -28,7 +29,6 @@ export class AdminController {
     private readonly adminService: AdminService,
     private readonly contentService: ContentService,
     private readonly menuService: MenuService,
-    private readonly statsService: StatsService,
   ) {}
 
   private serveSpa(res: Response): void {
@@ -102,13 +102,6 @@ export class AdminController {
     };
   }
 
-  @Get('api/stats/active-users')
-  @UseGuards(AdminGuard)
-  async getActiveUsers(): Promise<{ count: number }> {
-    const count = await this.statsService.getActiveUsersCount();
-    return { count };
-  }
-
   @Get('api/content')
   @UseGuards(AdminGuard)
   async getContent(): Promise<Record<string, string>> {
@@ -137,16 +130,34 @@ export class AdminController {
     return this.menuService.getAll();
   }
 
+  @Get('api/menus/audit')
+  @UseGuards(SuperAdminGuard)
+  async getMenuAudit(
+    @Query('limit') limit?: string,
+  ): Promise<MenuAuditEntry[]> {
+    const parsed = Number.parseInt(limit ?? '100', 10);
+    const safe = Number.isFinite(parsed)
+      ? Math.min(Math.max(parsed, 1), 500)
+      : 100;
+    return this.menuService.getAuditLog(safe);
+  }
+
   @Post('api/menus')
   @UseGuards(SuperAdminGuard)
   async createMenu(
     @Body() body: { id: string; text: string; parent: string | null },
+    @Req() req: Request,
   ) {
     if (!body.id || !body.text) {
       throw new BadRequestException('ID и текст меню обязательны');
     }
     try {
-      await this.menuService.addMenu(body.id, body.text, body.parent ?? null);
+      await this.menuService.addMenu(
+        body.id,
+        body.text,
+        body.parent ?? null,
+        req.session.username ?? 'admin',
+      );
       return { ok: true };
     } catch (e: unknown) {
       throw new BadRequestException(
@@ -157,10 +168,18 @@ export class AdminController {
 
   @Put('api/menus/:id/text')
   @UseGuards(SuperAdminGuard)
-  async updateMenuText(@Param('id') id: string, @Body() body: { text: string }) {
+  async updateMenuText(
+    @Param('id') id: string,
+    @Body() body: { text: string },
+    @Req() req: Request,
+  ) {
     if (!body.text) throw new BadRequestException('Текст не может быть пустым');
     try {
-      await this.menuService.updateMenuText(id, body.text);
+      await this.menuService.updateMenuText(
+        id,
+        body.text,
+        req.session.username ?? 'admin',
+      );
       return { ok: true };
     } catch (e: unknown) {
       throw new NotFoundException(
@@ -171,9 +190,12 @@ export class AdminController {
 
   @Delete('api/menus/:id')
   @UseGuards(SuperAdminGuard)
-  async deleteMenu(@Param('id') id: string) {
+  async deleteMenu(@Param('id') id: string, @Req() req: Request) {
     try {
-      await this.menuService.deleteMenu(id);
+      await this.menuService.deleteMenu(
+        id,
+        req.session.username ?? 'admin',
+      );
       return { ok: true };
     } catch (e: unknown) {
       throw new NotFoundException(
@@ -187,6 +209,7 @@ export class AdminController {
   async addButton(
     @Param('id') menuId: string,
     @Body() body: { label: string; type: 'callback' | 'url'; value: string },
+    @Req() req: Request,
   ) {
     if (!body.label || !body.value) {
       throw new BadRequestException('Текст и значение кнопки обязательны');
@@ -197,6 +220,7 @@ export class AdminController {
         body.label,
         body.type,
         body.value,
+        req.session.username ?? 'admin',
       );
       return { ok: true, button: btn };
     } catch (e: unknown) {
@@ -212,6 +236,7 @@ export class AdminController {
     @Param('menuId') menuId: string,
     @Param('btnId') btnId: string,
     @Body() body: { label: string; type: 'callback' | 'url'; value: string },
+    @Req() req: Request,
   ) {
     try {
       await this.menuService.updateButton(
@@ -220,6 +245,7 @@ export class AdminController {
         body.label,
         body.type,
         body.value,
+        req.session.username ?? 'admin',
       );
       return { ok: true };
     } catch (e: unknown) {
@@ -231,9 +257,17 @@ export class AdminController {
 
   @Delete('api/menus/:menuId/buttons/:btnId')
   @UseGuards(SuperAdminGuard)
-  async deleteButton(@Param('menuId') menuId: string, @Param('btnId') btnId: string) {
+  async deleteButton(
+    @Param('menuId') menuId: string,
+    @Param('btnId') btnId: string,
+    @Req() req: Request,
+  ) {
     try {
-      await this.menuService.deleteButton(menuId, btnId);
+      await this.menuService.deleteButton(
+        menuId,
+        btnId,
+        req.session.username ?? 'admin',
+      );
       return { ok: true };
     } catch (e: unknown) {
       throw new NotFoundException(
@@ -248,11 +282,17 @@ export class AdminController {
     @Param('menuId') menuId: string,
     @Param('btnId') btnId: string,
     @Body() body: { direction: 'up' | 'down' },
+    @Req() req: Request,
   ) {
     if (body.direction !== 'up' && body.direction !== 'down') {
       throw new BadRequestException('direction должен быть "up" или "down"');
     }
-    await this.menuService.moveButton(menuId, btnId, body.direction);
+    await this.menuService.moveButton(
+      menuId,
+      btnId,
+      body.direction,
+      req.session.username ?? 'admin',
+    );
     return { ok: true };
   }
 

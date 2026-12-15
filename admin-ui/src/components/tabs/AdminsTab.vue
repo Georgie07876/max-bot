@@ -38,8 +38,8 @@ async function addAdmin() {
     showToast('Заполните имя и пароль');
     return;
   }
-  if (password.length < 6) {
-    showToast('Пароль минимум 6 символов');
+  if (password.length < 8) {
+    showToast('Пароль минимум 8 символов');
     return;
   }
   try {
@@ -67,8 +67,8 @@ async function removeAdmin(id: string, name: string) {
 async function changePass(id: string, name: string) {
   const newPass = prompt(`Новый пароль для "${name}":`);
   if (newPass === null) return;
-  if (newPass.length < 6) {
-    showToast('Пароль минимум 6 символов');
+  if (newPass.length < 8) {
+    showToast('Пароль минимум 8 символов');
     return;
   }
   try {
@@ -150,7 +150,7 @@ onMounted(() => {
               v-model="newPassword"
               class="form-input"
               type="password"
-              placeholder="Минимум 6 символов"
+              placeholder="Минимум 8 символов"
             />
           </div>
           <button

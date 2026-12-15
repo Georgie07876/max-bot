@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
-import type { MenuButton, MenuItem, MenuMap } from './menu.types';
+import type { MenuAuditEntry, MenuButton, MenuItem, MenuMap } from './menu.types';
 
 type MenuPageWithButtons = {
   id: string;
@@ -181,6 +181,48 @@ export class MenuRepository {
         data: { position: current.position },
       }),
     ]);
+  }
+
+  async findButton(
+    menuId: string,
+    btnId: string,
+  ): Promise<MenuButton | null> {
+    const btn = await this.prisma.menuButton.findFirst({
+      where: { id: btnId, menuId },
+    });
+    if (!btn) return null;
+    return {
+      id: btn.id,
+      label: btn.label,
+      type: btn.type as 'callback' | 'url',
+      value: btn.value,
+    };
+  }
+
+  async logAudit(
+    menuId: string,
+    adminName: string,
+    action: string,
+    details: string,
+  ): Promise<void> {
+    await this.prisma.menuAuditLog.create({
+      data: { menuId, adminName, action, details },
+    });
+  }
+
+  async findAudit(limit: number): Promise<MenuAuditEntry[]> {
+    const rows = await this.prisma.menuAuditLog.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      menuId: row.menuId,
+      adminName: row.adminName,
+      action: row.action,
+      details: row.details,
+      createdAt: row.createdAt.toISOString(),
+    }));
   }
 
   private pagesToMap(pages: MenuPageWithButtons[]): MenuMap {

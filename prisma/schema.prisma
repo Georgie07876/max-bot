@@ -58,3 +58,16 @@ model MenuButton {
   menuId    String
   menu      MenuPage @relation(fields: [menuId], references: [id], onDelete: Cascade)
 }
+
+// Журнал изменений меню и кнопок
+model MenuAuditLog {
+  id        String   @id @default(uuid())
+  menuId    String
+  adminName String
+  action    String // create_menu | update_menu_text | delete_menu | add_button | update_button | delete_button | move_button
+  details   String // JSON с деталями изменения
+  createdAt DateTime @default(now())
+
+  @@index([menuId])
+  @@index([createdAt])
+}

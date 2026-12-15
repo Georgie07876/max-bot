@@ -5,10 +5,12 @@ import {
   createMenu,
   deleteButton,
   deleteMenu,
+  getMenuAudit,
   getMenus,
   moveButton,
   updateButton,
   updateMenuText,
+  type MenuAuditEntry,
   type MenuButton,
   type MenuMap,
 } from '../../api/client';
@@ -167,6 +169,26 @@ async function editBtn(menuId: string, btn: MenuButton) {
 
 function truncate(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n)}…` : s;
+}
+
+const auditOpen = ref(false);
+const auditLoading = ref(false);
+const auditRows = ref<MenuAuditEntry[]>([]);
+
+async function loadAudit() {
+  auditLoading.value = true;
+  try {
+    auditRows.value = await getMenuAudit(100);
+  } catch {
+    showToast('Ошибка загрузки журнала');
+  } finally {
+    auditLoading.value = false;
+  }
+}
+
+async function toggleAudit() {
+  auditOpen.value = !auditOpen.value;
+  if (auditOpen.value) await loadAudit();
 }
 
 onMounted(() => {
@@ -340,6 +362,37 @@ onMounted(() => {
           >
             + Создать
           </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <header class="panel-section-header">
+        Журнал изменений меню
+        <button
+          type="button"
+          class="btn-secondary"
+          style="margin-left: auto; font-size: 12px; padding: 4px 10px"
+          @click="toggleAudit"
+        >
+          {{ auditOpen ? 'Скрыть' : 'Показать' }}
+        </button>
+      </header>
+      <div v-if="auditOpen" class="panel-section-body">
+        <p v-if="auditLoading" style="color: #aaa">Загрузка…</p>
+        <p v-else-if="auditRows.length === 0" style="color: #aaa; font-size: 13px">
+          Записей пока нет
+        </p>
+        <div v-else class="btn-list">
+          <div v-for="row in auditRows" :key="row.id" class="btn-row">
+            <span class="menu-id">{{ row.menuId }}</span>
+            <span class="btn-row-type">{{ row.action }}</span>
+            <span class="btn-row-label">{{ row.adminName }}</span>
+            <span class="btn-row-value">{{ truncate(row.details, 60) }}</span>
+            <span class="btn-row-value">
+              {{ new Date(row.createdAt).toLocaleString('ru-RU') }}
+            </span>
+          </div>
         </div>
       </div>
     </section>

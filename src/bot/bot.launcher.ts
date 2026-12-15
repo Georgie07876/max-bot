@@ -18,9 +18,7 @@ export class BotLauncher implements OnModuleInit {
 
   private async sendWelcome(ctx: Context): Promise<void> {
     try {
-      const userId = ctx.user?.user_id ? String(ctx.user.user_id) : 'unknown';
       const userName = ctx.user?.name || ctx.user?.username || 'студент';
-      await this.botService.updateUserActivity(userId);
 
       const welcomeText = `👋 Привет, ${userName}!\n👨‍🎓 Я чат‑помощник для студентов РГЭУ (РИНХ). Готов помочь!`;
       const keyboard = await this.botService.getMainMenuKeyboard();
@@ -54,12 +52,10 @@ export class BotLauncher implements OnModuleInit {
 
     this.bot.action(/.*/, async (ctx) => {
       try {
-        const userId = ctx.user?.user_id ? String(ctx.user.user_id) : 'unknown';
         const data = ctx.match ? ctx.match[0] : '';
         const userName = ctx.user?.name || ctx.user?.username || 'студент';
         if (!data) return;
 
-        await this.botService.updateUserActivity(userId);
         const response = await this.botService.handleCallback(data, userName);
 
         await ctx.answerOnCallback({

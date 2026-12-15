@@ -3,10 +3,9 @@ import { AdminController } from './admin.controller';
 import { AdminRepository } from './admin.repository';
 import { AdminService } from './admin.service';
 import { ContentModule } from '../content/content.module';
-import { BotModule } from '../bot/bot.module';
 
 @Module({
-  imports: [ContentModule, BotModule],
+  imports: [ContentModule],
   controllers: [AdminController],
   providers: [AdminRepository, AdminService],
 })

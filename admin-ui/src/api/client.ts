@@ -20,6 +20,15 @@ export interface MenuItem {
 
 export type MenuMap = Record<string, MenuItem>;
 
+export interface MenuAuditEntry {
+  id: string;
+  menuId: string;
+  adminName: string;
+  action: string;
+  details: string;
+  createdAt: string;
+}
+
 export interface AdminRecord {
   id: string;
   username: string;
@@ -109,6 +118,10 @@ export async function updateContent(
 
 export async function getMenus(): Promise<MenuMap> {
   return request<MenuMap>('/api/menus');
+}
+
+export async function getMenuAudit(limit = 100): Promise<MenuAuditEntry[]> {
+  return request<MenuAuditEntry[]>(`/api/menus/audit?limit=${limit}`);
 }
 
 export async function createMenu(body: {
@@ -214,8 +227,4 @@ export async function deleteAdmin(id: string): Promise<{ ok: boolean }> {
   return request(`/api/admins/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
-}
-
-export async function getActiveUsers(): Promise<{ count: number }> {
-  return request<{ count: number }>('/api/stats/active-users');
 }
