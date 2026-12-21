@@ -33,7 +33,7 @@ docker compose --profile tls up -d --build
    cp deploy/certs/live/bot.example.ru/privkey.pem   deploy/certs/privkey.pem
    ```
 
-   (или поправьте пути в `deploy/nginx/rinh-max-bot.conf`).
+   (или поправьте пути в `deploy/nginx/max-abit-bot.conf`).
 
 3. Перезапустите nginx: `docker compose --profile tls restart nginx`.
 
@@ -45,8 +45,8 @@ docker compose --profile tls up -d --build
 
 ### Закрыть прямой доступ к приложению
 
-В `docker-compose.yml` порт приложения опубликован для отладки. В production уберите/замените на
-локальный:
+В `docker-compose.yml` порт приложения уже опубликован только на localhost, чтобы админка не
+была доступна в обход nginx:
 
 ```yaml
     ports:
@@ -68,7 +68,7 @@ docker compose exec -T app node scripts/backup-db.js
 Cron на хосте (ежедневно в 03:30):
 
 ```cron
-30 3 * * * cd /opt/max-bot && docker compose exec -T app node scripts/backup-db.js >> /var/log/max-bot-backup.log 2>&1
+30 3 * * * cd /var/www/max-abit-bot && docker compose exec -T app node scripts/backup-db.js >> /var/log/max-abit-bot-backup.log 2>&1
 ```
 
 Восстановление: остановить приложение, положить нужный `app-*.db` как `app.db` в volume
@@ -79,3 +79,62 @@ Cron на хосте (ежедневно в 03:30):
 Сессии админки хранятся в SQLite (`sessions.db` рядом с БД, путь можно задать `SESSION_DB_PATH`).
 Они переживают перезапуск контейнера. Для нескольких реплик нужен общий внешний store
 (например, PostgreSQL/Redis) — SQLite-файл на нескольких контейнерах не годится.
+
+## 4. Диагностика бота («бот молчит»)
+
+```bash
+npm run bot:diagnose
+```
+
+Скрипт показывает:
+1. **`/me`** — валиден ли `BOT_TOKEN` и какому боту он принадлежит (должен совпасть с вашим).
+2. **`/updates`** — сколько событий лежит на сервере MAX необработанными.
+   - **0** — всё в порядке, бот забирает события.
+   - **> 0** при работающем приложении — long polling в процессе не читает обновления
+     (сеть/прокси/лимит API). Начиная с текущей версии `BotLauncher` перезапускает
+     опрос автоматически (в логах: `Long polling остановился ... Переподключение`).
+
+Дополнительно можно включить внутренние логи SDK:
+
+```bash
+# PowerShell
+$env:DEBUG='one-me:*'; npm run start:dev
+```
+
+Проверка конфигурации перед запуском:
+
+```bash
+node -e "require('dotenv').config({quiet:true});console.log('token:',process.env.BOT_TOKEN?process.env.BOT_TOKEN.length+' симв.':'ПУСТО')"
+```
+
+Типичные причины молчания: неверный/отозванный токен (`401 verify.token`), нет исходящего
+доступа к `platform-api.max.ru` (VPN/прокси), либо long polling остановился после сетевого
+сбоя (лечится watchdog'ом).
+
+## 5. Размещение на сервере (регламент платформы)
+
+Ожидаемая раскладка: каталог проекта `/var/www/${PROJECT_NAME}`, владелец `www-data:webadmin`,
+конфиги в корне (`.env`, `docker-compose.yml`), сертификаты в `deploy/certs` (аналог `ssl/`
+в других проектах), служебные каталоги в `docker/`.
+
+Соответствие имён из шаблона платформы:
+
+| В шаблоне | В этом проекте |
+|---|---|
+| `SECRET_KEY` | `SESSION_SECRET` (сессии админки) |
+| пароли | `SUPER_ADMIN_PASSWORD`, `BOT_TOKEN` |
+| `PROJECT_DIR` | `/var/www/max-abit-bot` |
+| `DOCKER_BACKEND_IMAGE` | переменная `DOCKER_BACKEND_IMAGE` в `.env` |
+| `ssl/` | `deploy/certs/` (`fullchain.pem`, `privkey.pem`) |
+| `docker/db, logs, media, static` | каталоги создаются, но SQLite хранится в volume `app_data` (см. ниже) |
+
+Важно про каталоги `docker/*`: приложение (Dockerfile) работает от пользователя `node` (uid 1000),
+а платформенные каталоги принадлежат `www-data`. Если включать bind-mount БД
+(`- ./docker/db:/app/dbdata`), каталог нужно отдать uid контейнера:
+
+```bash
+sudo chown -R 1000:1000 docker/db
+```
+
+Без этого SQLite не сможет писать в смонтированный каталог. По умолчанию в compose используется
+именованный volume `app_data` — менять ничего не нужно.

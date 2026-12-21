@@ -1,0 +1,31 @@
+deploy:
+  stage: deploy
+  needs: [build]
+  tags: ["production"]
+  resource_group: production
+  environment:
+    name: production
+    url: https://max-abit-bot.rsue.ru/
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+  script:
+    - |
+      set -e
+      case "$PROJECT_PATH" in
+        */max-abit-bot) ;;
+        *) echo "ОСТАНОВКА: PROJECT_PATH=$PROJECT_PATH указывает не на этот проект"; exit 1 ;;
+      esac
+      echo "PROJECT_NAME=$PROJECT_NAME PROJECT_PATH=$PROJECT_PATH"
+      shell-lxc "hostname; hostname -I; id; command -v docker; /usr/bin/docker --version; /usr/bin/docker compose version"
+    - |
+      shell-lxc "mkdir -p '$PROJECT_PATH/deploy/nginx' '$PROJECT_PATH/deploy/certs' '$PROJECT_PATH/deploy/certbot-www'"
+    - |
+      b64=$(base64 -w0 docker-compose.yml)
+      shell-lxc "printf '%s' '$b64' | base64 -d > '$PROJECT_PATH/docker-compose.yml'"
+    - |
+      b64=$(base64 -w0 deploy/nginx/max-abit-bot.conf)
+      shell-lxc "printf '%s' '$b64' | base64 -d > '$PROJECT_PATH/deploy/nginx/max-abit-bot.conf'"
+    - |
+      shell-lxc "set -e; cd '$PROJECT_PATH'; test -f .env || { echo 'НЕТ .env в $PROJECT_PATH'; exit 1; }; test -s deploy/certs/fullchain.pem || { echo 'НЕТ deploy/certs/fullchain.pem'; exit 1; }; test -s deploy/certs/privkey.pem || { echo 'НЕТ deploy/certs/privkey.pem'; exit 1; }; printf '%s' '$CI_REGISTRY_PASSWORD' | /usr/bin/docker login -u '$CI_REGISTRY_USER' --password-stdin '$CI_REGISTRY'; DOCKER_BACKEND_IMAGE='$CI_REGISTRY_IMAGE' IMAGE_TAG='$CI_COMMIT_SHORT_SHA' /usr/bin/docker compose --profile tls pull; DOCKER_BACKEND_IMAGE='$CI_REGISTRY_IMAGE' IMAGE_TAG='$CI_COMMIT_SHORT_SHA' /usr/bin/docker compose --profile tls up -d --remove-orphans --wait --wait-timeout 180"
+    - |
+      shell-lxc "cd '$PROJECT_PATH' && /usr/bin/docker compose --profile tls ps; /usr/bin/docker logs --tail 40 max-abit-bot-app || true; /usr/bin/docker logs --tail 40 max-abit-bot-nginx || true"

@@ -1,5 +1,5 @@
 # ── СТАДИЯ 1: сборка ───────────────────────────────────────────
-FROM node:22-bookworm-slim AS builder
+FROM node:24.22.1-bookworm-slim AS builder
 
 WORKDIR /app
 
@@ -16,7 +16,7 @@ RUN npm run build
 # ── СТАДИЯ 2: production-образ ─────────────────────────────────
 # Debian (glibc), а не Alpine: для better-sqlite3 публикуются готовые
 # бинарники под glibc, на musl пришлось бы тащить компилятор в образ.
-FROM node:22-bookworm-slim AS production
+FROM node:24.22.1-bookworm-slim AS production
 
 WORKDIR /app
 

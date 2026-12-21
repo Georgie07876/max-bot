@@ -1,0 +1,57 @@
+stages:
+  - test
+  - build
+  - deploy
+
+variables:
+  NODE_VERSION: "24.22.1"
+  PROJECT_NAME: "max-abit-bot"
+  PROJECT_BASE_PATH: "/var/www"
+  PROJECT_PATH: "$PROJECT_BASE_PATH/$PROJECT_NAME"
+
+include:
+  - local: ".gitlab-ci.prod.yml"
+    rules:
+      - if: '$CI_COMMIT_BRANCH == "master"'
+
+test:
+  stage: test
+  tags: ["production"]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+  before_script:
+    - |
+      export NVM_DIR="$HOME/.nvm"
+      if [ ! -s "$NVM_DIR/nvm.sh" ]; then
+        curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+      fi
+      . "$NVM_DIR/nvm.sh"
+      nvm install "$NODE_VERSION"
+      nvm use "$NODE_VERSION"
+      node -v
+      npm -v
+  script:
+    - npm ci
+    - npx prisma generate
+    - npm test -- --runInBand
+    - npm run build
+
+smoke:lxc:
+  stage: test
+  tags: ["production"]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+  script:
+    - test "$PROJECT_NAME" = "max-abit-bot" || { echo "PROJECT_NAME=$PROJECT_NAME, ожидается max-abit-bot"; exit 1; }
+    - shell-lxc "hostname; hostname -I; command -v docker; test -d '$PROJECT_PATH' && echo 'project dir exists'"
+
+build:
+  stage: build
+  tags: ["production"]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "master"'
+  script:
+    - printf '%s' "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker image build -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" -t "$CI_REGISTRY_IMAGE:latest" -f Dockerfile .
+    - docker image push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker image push "$CI_REGISTRY_IMAGE:latest"
